@@ -1,0 +1,16 @@
+# Local editor, modkit, game dumps, and generated build outputs
+/.toolchain/
+/Community-Modkit-main.zip
+/DRG-Engine-V1.7z
+/release/
+*.pak
+*.sav
+
+# Machine-local configuration
+/.agents/
+/.aws/
+/.codex/
+.env
+.env.*
+__pycache__/
+*.py[cod]

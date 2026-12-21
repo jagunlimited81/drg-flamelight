@@ -1,0 +1,14 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "0.1",
+  "FriendlyName": "Flame Light Blueprint Generator",
+  "CanContainContent": false,
+  "Modules": [
+    {
+      "Name": "FlameLightEditor",
+      "Type": "Editor",
+      "LoadingPhase": "Default"
+    }
+  ]
+}
