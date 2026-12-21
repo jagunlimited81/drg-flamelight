@@ -32,10 +32,12 @@ if registration:
 
 variables = {member["Name"] for member in before["Variables"]}
 for name, kind, default in [(item, "bool", "true") for item, _ in layout.SETTINGS] + [
-    (member, "float", layout.DEFAULT_LIGHT_SCALE) for member, _, _ in layout.FLOAT_SETTINGS
+    ("StreamAim", "struct", "(Pitch=0,Yaw=0,Roll=0)"),
+    ("StreamRange", "float", layout.CRSPR_STOCK_RANGE),
+    *((member, "float", default) for member, _, _, _, default in layout.ALL_FLOAT_SETTINGS)
 ]:
     if name not in variables:
-        ed.member(mission.pointer, name, kind, default)
+        ed.member(mission.pointer, name, kind, default, layout.ROTATOR[1] if kind == "struct" else None)
 
 for node in existing.values():
     if node not in preserved:
@@ -44,16 +46,16 @@ for node in existing.values():
 save_flag = ed.Blueprint("BP_FlameLightSettingFlag")
 flag_snapshot = save_flag.snapshot(report / "BP_FlameLightSettingFlag.json")
 existing_settings = {member["Name"] for member in flag_snapshot["Variables"]}
-missing_settings = [name for name, _, _ in layout.FLOAT_SETTINGS if name not in existing_settings]
+missing_settings = [(name, default) for name, _, _, _, default in layout.ALL_FLOAT_SETTINGS if name not in existing_settings]
 if missing_settings:
-    for name in missing_settings:
-        ed.member(save_flag.pointer, name, "float", layout.DEFAULT_LIGHT_SCALE)
+    for name, default in missing_settings:
+        ed.member(save_flag.pointer, name, "float", default)
     save_flag.compile()
     save_flag.save()
 
-for path in (layout.STICKY_FLAME_CLASS, layout.SAVE_FLAG, "/Game/FlameLight/BP_BurningEnemyLight.BP_BurningEnemyLight_C",
-             "/Game/FlameLight/BP_StickyFlameLight.BP_StickyFlameLight_C"):
-    if not unreal.EditorAssetLibrary.load_blueprint_class(path.split(".")[0]):
+for path in (layout.STICKY_FLAME_CLASS, layout.INCENDIARY_CLASS, layout.FLAME_WALL_CLASS, layout.CRSPR_CLASS,
+             layout.SAVE_FLAG, *(layout.light_class_path(name) for name in layout.LIGHTS)):
+    if not unreal.load_class(None, path):
         raise RuntimeError("Could not load " + path)
 
 layout.build(with_settings=True)
@@ -98,5 +100,8 @@ for node in layout.NODES:
             if not valid:
                 raise RuntimeError("Invalid default {!r} on {}.{}".format(value, saved["Identity"], pin.name))
 
+defaults = unreal.get_default_object(unreal.load_class(None, layout.light_class_path("InitCave")))
+for name, _, _, _, value in layout.FLOAT_SETTINGS:
+    defaults.set_editor_property(name, float(value))
 mission.save()
 (report / "mission-settings-verified.txt").write_text("Settings and lighting graph compiled and inspected.\n")

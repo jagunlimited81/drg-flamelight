@@ -82,12 +82,11 @@ use_active_state_for_test_query("/Script/FSD.TemperatureComponent", "IsOnFire")
 use_active_state_for_test_query("/Script/FSD.HealthComponentBase", "IsAlive")
 enemy_temperature = unreal.load_class(None, "/Script/FSD.EnemyTemperatureComponent")
 enemy_health = unreal.load_class(None, "/Script/FSD.EnemyHealthComponent")
-assets = unreal.EditorAssetLibrary
-mission_class = assets.load_blueprint_class("/Game/FlameLight/InitCave")
-light_class = assets.load_blueprint_class("/Game/FlameLight/BP_BurningEnemyLight")
-flag_class = assets.load_blueprint_class("/Game/FlameLight/BP_FlameLightSettingFlag")
+mission_class = unreal.load_class(None, "/Game/FlameLight/InitCave.InitCave_C")
+light_class = unreal.load_class(None, "/Game/FlameLight/BP_BurningEnemyLight.BP_BurningEnemyLight_C")
+flag_class = unreal.load_class(None, "/Game/FlameLight/BP_FlameLightSettingFlag.BP_FlameLightSettingFlag_C")
 slot = "FlameLight_EnemyLightsOff"
-radius_slot = "FlameLight_Radius"
+radius_slot = "FlameLight_EnemyRadius"
 assert not any(game.does_save_game_exist(name, 0) for name in (slot, radius_slot)), "Existing enemy light save slot"
 world = level.get_editor_world()
 assert world and not game.get_player_controller(world, 0)
@@ -118,17 +117,17 @@ try:
     light = lights[0]
     assert abs(light.get_actor_location().z - hot.get_actor_location().z - 32) < 0.1
     light_component = light.get_editor_property("point_light_component")
-    assert abs(light_component.get_editor_property("intensity") - 60) < 0.01
+    assert abs(light.get_editor_property("TargetIntensity") - 60) < 0.01
     assert abs(light_component.get_editor_property("attenuation_radius") - 1350) < 0.01
     radius_settings = game.create_save_game_object(flag_class)
-    radius = ed.property_ptr(object_pointer(flag_class), "LightRadiusScale")
+    radius = ed.property_ptr(object_pointer(flag_class), "EnemyRadiusScale")
     set_float(radius, object_pointer(radius_settings), ctypes.byref(ctypes.c_float(6.0)), 0)
     assert game.save_game_to_slot(radius_settings, radius_slot, 0)
     mission.call_method("ReloadFlameSettings")
     mission.call_method("RefreshFlameLights")
     assert game.get_all_actors_of_class(world, light_class) == lights, "Duplicate burning-enemy light"
     assert abs(light_component.get_editor_property("attenuation_radius") - 2700) < 0.01
-    assert abs(light_component.get_editor_property("intensity") - 60) < 0.01
+    assert abs(light.get_editor_property("TargetIntensity") - 60) < 0.01
 
     more = [enemy(origin + unreal.Vector(-250 - 150 * (index % 5), -250 - 150 * (index // 5), 0), True, True)[0]
             for index in range(22)]

@@ -9,7 +9,7 @@ project_content="$(dirname -- "$project")/Content/FlameLight"
 steam_root="$HOME/.local/share/Steam"
 proton="$steam_root/steamapps/common/Proton - Experimental/proton"
 
-assets=(InitCave InitSpacerig BP_BurningEnemyLight BP_StickyFlameLight
+assets=(InitCave InitSpacerig BP_BurningEnemyLight BP_StickyFlameLight BP_FlameStreamLight BP_FlameStreamPulseLight BP_IncendiaryLight
     BP_FlameLightHubRegistration BP_FlameLightSettingFlag WBP_FlameLightSettings)
 packages=()
 for asset in "${assets[@]}"; do

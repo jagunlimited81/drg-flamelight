@@ -8,6 +8,7 @@ from pathlib import Path
 import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import create_lighting_graph as g
 import editor_blueprints as ed
 
 find_function = ed.native(ed.objects, "?FindFunction@UObject@@QEBAPEAVUFunction@@VFName@@@Z",
@@ -33,22 +34,24 @@ def get_page(actor):
             ed.free(output.data)
 
 
-slots = ("FlameLight_EnemyLightsOff", "FlameLight_StickyLightsOff")
-intensity_slot = "FlameLight_Intensity"
-radius_slot = "FlameLight_Radius"
-assets = unreal.EditorAssetLibrary
+slots = ("FlameLight_EnemyLightsOff", "FlameLight_StickyLightsOff",
+         "FlameLight_StreamLightsOff", "FlameLight_IncendiaryLightsOff")
+members = ("EnemyLightsEnabled", "StickyLightsEnabled", "StreamLightsEnabled", "IncendiaryLightsEnabled")
 saves = unreal.GameplayStatics
 level = unreal.EditorLevelLibrary
-test_slots = slots + (intensity_slot, radius_slot)
+flicker_member, flicker_slot = g.FLICKER_SETTING
+test_slots = slots + (flicker_slot,) + tuple(slot for _, slot, *_ in g.ALL_FLOAT_SETTINGS)
 assert not any(saves.does_save_game_exist(slot, 0) for slot in test_slots), "Existing test save slots"
-actor_class = assets.load_blueprint_class("/Game/FlameLight/BP_FlameLightHubRegistration")
-mission_class = assets.load_blueprint_class("/Game/FlameLight/InitCave")
+actor_class = unreal.load_class(None, "/Game/FlameLight/BP_FlameLightHubRegistration.BP_FlameLightHubRegistration_C")
+mission_class = unreal.load_class(None, "/Game/FlameLight/InitCave.InitCave_C")
 assert actor_class and mission_class
 actor = level.spawn_actor_from_class(actor_class, unreal.Vector())
 mission = level.spawn_actor_from_class(mission_class, unreal.Vector())
 assert actor and mission, "Could not instantiate Flame Light actors in the editor"
 
 try:
+    assert mission.get_editor_property("StickyIntensityScale") == 0.5
+    assert mission.get_editor_property("StickyRadiusScale") == 2.0
     assert actor.call_method("GetModInfo")[0] == "Flame Light"
     page = get_page(actor)
     assert page == get_page(actor), "Mod Hub page was not cached"
@@ -56,64 +59,100 @@ try:
     page.call_method("Construct")
     enemy = page.get_editor_property("BurningEnemies")
     sticky = page.get_editor_property("StickyFlames")
-    intensity = page.get_editor_property("LightIntensity")
-    radius = page.get_editor_property("LightRadius")
-    intensity_label = page.get_editor_property("LightIntensityPercent")
-    radius_label = page.get_editor_property("LightRadiusPercent")
-    for slider, label in ((intensity, intensity_label), (radius, radius_label)):
-        assert abs(slider.get_value() - 3.0) < 0.001
-        assert abs(slider.get_editor_property("max_value") - 6.0) < 0.001
-        assert str(label.get_text()) == "300%"
+    stream = page.get_editor_property("FlameStream")
+    incendiary = page.get_editor_property("Incendiary")
+    flicker = page.get_editor_property("FireFlicker")
+    assert flicker.is_checked()
+    flicker.on_check_state_changed.broadcast(False)
+    assert saves.does_save_game_exist(flicker_slot, 0)
+    mission.call_method("ReloadFlameSettings")
+    page.call_method("Construct")
+    assert not flicker.is_checked() and not mission.get_editor_property(flicker_member)
+    for member, _, minimum, maximum, default in g.FLOAT_SETTINGS:
+        slider = page.get_editor_property(member)
+        assert slider.get_value() == float(default)
+        assert slider.get_editor_property("min_value") == float(minimum)
+        assert slider.get_editor_property("max_value") == float(maximum)
+        suffix, displayed = ("Value", "20") if member in g.HUE_MEMBERS else ("Percent", f"{float(default):.0%}")
+        assert str(page.get_editor_property(member + suffix).get_text()) == displayed
     states = []
     for control, on, expected in [
-        (enemy, False, (True, False)),
-        (sticky, False, (True, True)),
-        (enemy, True, (False, True)),
-        (sticky, True, (False, False)),
+        (enemy, False, (True, False, False, False)),
+        (sticky, False, (True, True, False, False)),
+        (stream, False, (True, True, True, False)),
+        (incendiary, False, (True, True, True, True)),
+        (enemy, True, (False, True, True, True)),
+        (sticky, True, (False, False, True, True)),
+        (stream, True, (False, False, False, True)),
+        (incendiary, True, (False, False, False, False)),
     ]:
         control.on_check_state_changed.broadcast(on)
         saved = tuple(saves.does_save_game_exist(slot, 0) for slot in slots)
         assert saved == expected, (saved, expected)
         mission.call_method("ReloadFlameSettings")
-        enabled = tuple(mission.get_editor_property(name) for name in ("EnemyLightsEnabled", "StickyLightsEnabled"))
+        enabled = tuple(mission.get_editor_property(name) for name in members)
         assert enabled == tuple(not off for off in expected), (enabled, expected)
         page.call_method("Construct")
-        assert (enemy.is_checked(), sticky.is_checked()) == enabled
+        assert tuple(control.is_checked() for control in (enemy, sticky, stream, incendiary)) == enabled
         states.append({"disabled_save_slots": saved, "mission_lights_enabled": enabled})
-    intensity.set_value(5.25)
-    intensity.on_value_changed.broadcast(5.25)
-    assert str(intensity_label.get_text()) == "525%"
-    assert unreal.SystemLibrary.timer_exists(page, "SaveLightIntensity")
-    page.call_method("SaveLightIntensity")
-    saved_value = saves.load_game_from_slot(intensity_slot, 0).get_editor_property("LightIntensityScale")
-    assert abs(saved_value - 5.25) < 0.001
-    mission.call_method("ReloadFlameSettings")
-    assert abs(mission.get_editor_property("LightIntensityScale") - saved_value) < 0.001
-    intensity.set_value(0.5)
+    flag_class = unreal.load_class(None, g.SAVE_FLAG)
+    set_float = ed.native(ed.objects, "?SetPropertyValue_InContainer@?$TProperty@MVFNumericProperty@@@@QEBAXPEAXAEBMH@Z",
+                          None, ed.P, ed.P, ed.P, ed.I)
+    legacy_values = {}
+    for (member, slot, *_), value in zip(g.LEGACY_SETTINGS, (5.25, 4.5, 65.0)):
+        flag = saves.create_save_game_object(flag_class)
+        field = ed.property_ptr(ed.object_ptr(flag_class.get_path_name()), member)
+        set_float(field, ed.object_ptr(flag.get_path_name()), c.byref(c.c_float(value)), 0)
+        assert saves.save_game_to_slot(flag, slot, 0)
+        legacy_values[member] = value
+
     page.call_method("Construct")
-    assert abs(intensity.get_value() - saved_value) < 0.001
-    assert abs(radius.get_value() - 3.0) < 0.001
-    radius.set_value(6.0)
-    radius.on_value_changed.broadcast(6.0)
-    assert str(radius_label.get_text()) == "600%"
-    assert unreal.SystemLibrary.timer_exists(page, "SaveLightRadius")
-    page.call_method("SaveLightRadius")
-    saved_radius = saves.load_game_from_slot(radius_slot, 0).get_editor_property("LightRadiusScale")
-    assert abs(saved_radius - 6.0) < 0.001
-    assert abs(saves.load_game_from_slot(intensity_slot, 0).get_editor_property("LightIntensityScale") - saved_value) < 0.001
     mission.call_method("ReloadFlameSettings")
-    assert abs(mission.get_editor_property("LightRadiusScale") - 6.0) < 0.001
-    radius.set_value(0.5)
-    page.call_method("Construct")
-    assert abs(radius.get_value() - saved_radius) < 0.001
-    assert abs(intensity.get_value() - saved_value) < 0.001
-    assert str(radius_label.get_text()) == "600%"
-    assert str(intensity_label.get_text()) == "525%"
+    expected = {member: legacy_values[g.FALLBACK_SETTINGS[member]] for member, *_ in g.FLOAT_SETTINGS}
+    for member, value in expected.items():
+        assert mission.get_editor_property(member) == value
+        assert page.get_editor_property(member).get_value() == value
+
+    values = (0.25, 0.50, 1.25, 2.0, 3.25, 4.0, 5.25, 6.0, 220.0, 120.0, 300.0)
+    assert len(values) == len(g.FLOAT_SETTINGS)
+    for (member, slot, *_), value in zip(g.FLOAT_SETTINGS, values):
+        slider = page.get_editor_property(member)
+        slider.set_value(value)
+        slider.on_value_changed.broadcast(value)
+        suffix, display = ("Value", str(int(value))) if member in g.HUE_MEMBERS else ("Percent", f"{value:.0%}")
+        assert str(page.get_editor_property(member + suffix).get_text()) == display
+        assert unreal.SystemLibrary.timer_exists(page, "Save" + member)
+        page.call_method("Save" + member)
+        expected[member] = value
+        assert saves.load_game_from_slot(slot, 0).get_editor_property(member) == value
+        page.call_method("Construct")
+        mission.call_method("ReloadFlameSettings")
+        for field, saved in expected.items():
+            assert page.get_editor_property(field).get_value() == saved
+            assert mission.get_editor_property(field) == saved
+
+    sticky.on_check_state_changed.broadcast(False)
+    member = g.SCALE_SETTINGS[0][0]
+    pending = page.get_editor_property(member)
+    pending.set_value(4.0)
+    pending.on_value_changed.broadcast(4.0)
+    assert unreal.SystemLibrary.timer_exists(page, "Save" + member)
+    unreal.SystemLibrary.clear_timer(mission, "ReloadFlameSettings")
+    page.get_editor_property("ResetLighting").on_clicked.broadcast()
+    assert unreal.SystemLibrary.timer_exists(mission, "ReloadFlameSettings")
+    assert not any(saves.does_save_game_exist(slot, 0) for slot in test_slots)
+    assert all(control.is_checked() for control in (enemy, sticky, stream, incendiary, flicker))
+    mission.call_method("ReloadFlameSettings")
+    assert all(mission.get_editor_property(name) for name in (*members, flicker_member))
+    for member, _, _, _, default in g.FLOAT_SETTINGS:
+        assert not unreal.SystemLibrary.timer_exists(page, "Save" + member)
+        assert page.get_editor_property(member).get_value() == float(default)
+        assert mission.get_editor_property(member) == float(default)
     report = Path(__file__).resolve().parents[1] / ".toolchain" / "flame-light-settings-runtime.json"
-    report.write_text(json.dumps({"switch_cases": states, "saved_intensity": saved_value,
-                                  "saved_radius": saved_radius,
-                                  "intensity_label": str(intensity_label.get_text()),
-                                  "radius_label": str(radius_label.get_text())}, indent=2))
+    report.write_text(json.dumps({"switch_cases": states,
+                                  "saved_and_independent_settings": expected,
+                                  "inherited_previous_shared_settings": True,
+                                  "reset_cleared_saved_values_and_pending_timers": True}, indent=2))
 finally:
     for slot in test_slots:
         if saves.does_save_game_exist(slot, 0):

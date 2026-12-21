@@ -44,7 +44,7 @@ def register_page():
     info = ed.object_ptr(registration.path + ":GetModInfo")
     result = graph_node(info, "ModName")
     ed.default(info, result, "ModName", "Flame Light")
-    ed.default(info, result, "ModVersion", "0.4.0")
+    ed.default(info, result, "ModVersion", "0.9.1")
 
     pages = ed.object_ptr(registration.path + ":GetModPages")
     entry = graph_node(pages, "then", True)

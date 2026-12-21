@@ -1,14 +1,16 @@
 # Flame Light for Deep Rock Galactic
 
-Flame Light is a client-side Blueprint mod in development. It adds warm point lights to burning enemies and to lingering CRSPR Sticky Flame patches. The Lighting page in Mod Hub controls the two effects individually. Each switch starts enabled and persists across missions and restarts. Light intensity controls brightness from 25% to 600%. Light radius controls reach from 50% to 600%. Both default to 300%, display their current percentage, and save independently.
+Flame Light is a client-side Blueprint mod for Deep Rock Galactic. It lights burning enemies, the CRSPR's flame stream and Sticky Flames, and the fire left by the Gunner's incendiary grenade.
+
+The **Lighting** page in Mod Hub has an independent switch for each effect. Each effect has its own intensity slider from 25% to 600% and radius slider from 50% to 600%. Sticky Flames default to 50% intensity and 200% radius. The other effects default to 300% for both. Existing shared intensity and radius values carry over as the starting values for each effect. Three color sliders preview and save hues for the CRSPR stream and Sticky Flames, burning enemies, and the incendiary grenade. Each starts orange. An existing shared hue supplies the initial value for each group. **Subtle fire flicker** gently varies brightness for Sticky Flames, incendiary fire, and burning enemies. It starts enabled. **Reset to defaults** restores all switches and sliders.
 
 ## Lighting
 
-- Burning enemy lights attach to pawns with a live enemy health component whose temperature component reports `IsOnFire`. This includes the pathfinding pawn class used by Glyphids and can include burns inflicted by weapons other than the CRSPR.
-- Sticky Flame lights attach to instances of the CRSPR's `BP_StickyFlame`. Patches within 1.5 meters of another Sticky Flame light share its illumination. Lights follow the game actor's lifetime, including upgrades that extend Sticky Flame duration.
-- Both effects use movable, shadowless point lights. The mission actor checks for sources within 26 meters of the view every 125 ms. Each qualifying source can create a light. Lights expire after 280 ms without renewal. These are initial tuning values.
-
-The installed Season 7 Steam package contains the Sticky Flame actor at `/Game/WeaponsNTools/FlameThrower/BP_StickyFlame.BP_StickyFlame_C` and the four enemy burn particle sizes. The generator uses references to the original game classes and creates its own light actors.
+- Burning enemy lights follow live enemy pawns whose temperature component reports `IsOnFire`. Any weapon that sets the enemy on fire can trigger the effect.
+- Sticky Flame patches within 1.5 meters of another Sticky Flame light share its illumination. Lights follow the patches’ active state, including upgrades that extend the burn. When a patch goes out, its light dims and shrinks in under a second.
+- While the CRSPR is firing, brief point lights travel from the muzzle along sampled emission paths. Each light keeps its original direction through turns, and stops where it reaches a wall or the end of the stream. A light also follows the Hellfire flame-wall projectile in flight.
+- The incendiary grenade starts with a small light when its lingering fire activates. Its radius grows to the configured reach over three seconds and the light follows the flame actor's lifetime.
+- The mod uses movable, shadowless point lights within 26 meters of the view. The mission checks ground fires and burning enemies every 125 ms and emits a moving CRSPR light about every 70 ms while firing. Enemy and ground lights fade in over 120 ms and fade out when their sources expire. CRSPR stream lights fade in and out over 45 ms.
 
 ## Build and install
 
@@ -16,7 +18,7 @@ Enable [Mod Hub](https://mod.io/g/drg/m/mod-hub) in DRG. For a local installatio
 
 ### Source checkout
 
-The seven authoring Blueprints are in [Content/FlameLight](Content/FlameLight). The Python authoring and test tools are in [Tools](Tools). The Linux build scripts expect the [DRG Community Modkit](https://github.com/DRG-Modding/Community-Modkit) at `.toolchain/Community-Modkit-main`, the matching Win64 modkit editor at `.toolchain/drg-engine`, and Steam's Proton Experimental. Configure the modkit to read your local game installation and supply the Mod Hub authoring interfaces.
+The ten authoring Blueprints are in [Content/FlameLight](Content/FlameLight). The Python authoring and test tools are in [Tools](Tools). The Linux build scripts expect the [DRG Community Modkit](https://github.com/DRG-Modding/Community-Modkit) at `.toolchain/Community-Modkit-main`, the matching Win64 modkit editor at `.toolchain/drg-engine`, and Steam's Proton Experimental. Configure the modkit to read your local game installation and supply the Mod Hub authoring interfaces.
 
 Import the tracked assets into a fresh modkit project before building.
 
@@ -26,13 +28,15 @@ cp Content/FlameLight/*.uasset .toolchain/Community-Modkit-main/Content/FlameLig
 bash Tools/build_flame_light.sh
 ```
 
-The build script cooks the seven mod assets, validates the PAK with UnrealPak, and prints its path. After editing Blueprints in the modkit, copy the changed `.uasset` files back into `Content/FlameLight` to commit them. Use Git for the authoring files and mod.io for distributing the cooked PAK.
+The build script cooks the ten mod assets, validates the PAK with UnrealPak, and prints its path. After editing Blueprints in the modkit, copy the changed `.uasset` files back into `Content/FlameLight` to commit them. Use Git for the authoring files and mod.io for distributing the cooked PAK.
 
-In-game testing confirmed lighting on burning Glyphids, including Praetorians, and CRSPR Sticky Flame sweeps. The cooked tests cover both lights, the Mod Hub controls, and settings persistence.
+In-game testing of the original effects covered burning Glyphids, including Praetorians, and CRSPR Sticky Flame sweeps. The editor tests exercise the compiled lighting logic and Mod Hub settings with controlled actors.
 
 Run `bash Tools/run_editor_python.sh Tools/test_sticky_flame_lighting.py` to verify dense sweeps, isolated patches, and the handoff when a shared light's source extinguishes.
 
 Run `bash Tools/run_editor_python.sh Tools/test_burning_enemy_lighting.py` to verify enemy light attachment, range, expiry, and filtering with simulated health and temperature states.
+
+Run `bash Tools/run_editor_python.sh Tools/test_stream_and_incendiary_lighting.py` to verify stream and Hellfire detection, grenade flames, fading, and application of the saved hue.
 
 ## C++ editor generator
 
@@ -46,7 +50,7 @@ The C++ plugin runs in the editor. Its output uses stock Unreal nodes and refere
 
 ## Mod Hub page
 
-`InitSpacerig` and `InitCave` spawn the actor that implements `IHubMod`. It creates the Lighting page on first request and returns the same page on subsequent requests. The page implements `IHubPageWidget`. Each checkbox updates its own SaveGame slot and refreshes the current mission's lighting settings. Each slider saves to its own slot after a short pause in adjustments. The mission loads the saved values at startup, and the next scan applies brightness and radius changes to lights already present.
+`InitSpacerig` and `InitCave` spawn the actor that implements `IHubMod`. It creates the Lighting page on first request and returns the same page on subsequent requests. The page implements `IHubPageWidget`. Each checkbox updates its own SaveGame slot and refreshes the current mission's lighting settings. Each slider saves to its own slot after a short pause in adjustments. The mission loads the saved values at startup, and the next scan applies brightness, radius, and hue changes to existing lights.
 
 The local modkit contains three Mod Hub interfaces recovered from the [archived Season 4 modkit](https://drive.google.com/file/d/1fHSIPI14A9GJhrFsSjlh8e2t06AECYAO/view?usp=sharing). The runtime mod provides the interfaces when the game loads the PAK. [Mod Hub Blueprint authoring walkthrough](https://modgo.org/dib-rag-gaelreogtig-modeu-gaebal-part-2-peurojegteu-mic-hwangyeong-seoljeong/)
 
@@ -56,5 +60,7 @@ Cook for WindowsNoEditor and pack the cooked `FSD/Content/FlameLight` files, inc
 
 - Shoot a dark floor and wall with the CRSPR. Check for terrain lighting along the trail, including the leading edge of a continuous sweep, and verify it disappears after the flames expire. Repeat with Sticky Fuel.
 - Ignite a live Glyphid and follow it as it moves. Check that its surroundings light up and that the light clears when it dies, cools or undergoes temperature shock. Repeat with another ignition source.
-- In Mod Hub, switch each effect off and on independently, then change maps and restart to check persistence.
+- With the flashlight off, fire into a dark cave and turn quickly while holding the trigger. Check that light continues down the old path as new flame travels in the new direction. Repeat into a nearby wall. Test a Hellfire shot separately.
+- Throw a Gunner incendiary grenade and watch the fire illuminate the surrounding terrain until it burns out.
+- In Mod Hub, change the hue and switch each effect off and on independently, then change maps and restart to check persistence.
 - Repeat as a joining client with another Driller wielding the CRSPR. Check that remote sticky patches and ignited enemies light up locally.
