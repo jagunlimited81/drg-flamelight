@@ -1,6 +1,6 @@
-# Flame Light for Deep Rock Galactic
+# Burning, Fire and Flame Lights for Deep Rock Galactic
 
-Flame Light is a client-side Blueprint mod for Deep Rock Galactic. It lights burning enemies, the CRSPR's flame stream and Sticky Flames, and the fire left by the Gunner's incendiary grenade.
+Burning, Fire and Flame Lights is a client-side Blueprint mod for Deep Rock Galactic. It lights burning enemies, the CRSPR's flame stream and Sticky Flames, and the fire left by the Gunner's incendiary grenade.
 
 The **Lighting** page in Mod Hub has an independent switch for each effect. Each effect has its own intensity slider from 25% to 600% and radius slider from 50% to 600%. Sticky Flames default to 50% intensity and 200% radius. The other effects default to 300% for both. Existing shared intensity and radius values carry over as the starting values for each effect. Three color sliders preview and save hues for the CRSPR stream and Sticky Flames, burning enemies, and the incendiary grenade. Each starts orange. An existing shared hue supplies the initial value for each group. **Subtle fire flicker** gently varies brightness for Sticky Flames, incendiary fire, and burning enemies. It starts enabled. **Reset to defaults** restores all switches and sliders.
 
@@ -14,7 +14,7 @@ The **Lighting** page in Mod Hub has an independent switch for each effect. Each
 
 ## Build and install
 
-Enable [Mod Hub](https://mod.io/g/drg/m/mod-hub) in DRG. For a local installation, place `FlameLight.pak` in `FSD/Mods/FlameLight/FlameLight.pak` under the game installation and restart the game. Press **H** with the default Mod Hub keybind and open **Flame Light → Lighting**.
+Enable [Mod Hub](https://mod.io/g/drg/m/mod-hub) in DRG. For a local installation, place `FlameLight.pak` in `FSD/Mods/FlameLight/FlameLight.pak` under the game installation and restart the game. Press **H** with the default Mod Hub keybind and open **Burning, Fire and Flame Lights → Lighting**.
 
 ### Source checkout
 
