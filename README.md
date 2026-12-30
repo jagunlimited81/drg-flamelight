@@ -8,9 +8,9 @@ The **Lighting** page in Mod Hub has an independent switch for each effect. Each
 
 - Burning enemy lights follow live enemy pawns whose temperature component reports `IsOnFire`. Any weapon that sets the enemy on fire can trigger the effect.
 - Sticky Flame patches within 1.5 meters of another Sticky Flame light share its illumination. Lights follow the patches’ active state, including upgrades that extend the burn. When a patch goes out, its light dims and shrinks in under a second.
-- While the CRSPR is firing, brief point lights travel from the muzzle along sampled emission paths. Each light keeps its original direction through turns, and stops where it reaches a wall or the end of the stream. A light also follows the Hellfire flame-wall projectile in flight.
+- CRSPR illumination travels outward as the flame reaches successive points along its path. These points stay in place and crossfade during sustained fire, so a steady stream casts steady light. Turns leave the previous path to finish lighting up and fade away. The path stops at walls or the end of the stream. A light also follows the Hellfire flame-wall projectile in flight.
 - The incendiary grenade starts with a small light when its lingering fire activates. Its radius grows to the configured reach over three seconds and the light follows the flame actor's lifetime.
-- The mod uses movable, shadowless point lights within 26 meters of the view. The mission checks ground fires and burning enemies every 125 ms and emits a moving CRSPR light about every 70 ms while firing. Enemy and ground lights fade in over 120 ms and fade out when their sources expire. CRSPR stream lights fade in and out over 45 ms.
+- The mod uses movable, shadowless point lights within 26 meters of the view. The mission checks ground fires and burning enemies every 125 ms and samples the CRSPR path 15 times per second while firing. Enemy and ground lights fade in over 120 ms and fade out when their sources expire. CRSPR lights are spaced two meters apart and fade in and out over about 133 ms each way.
 
 ## Build and install
 
@@ -36,7 +36,7 @@ Run `bash Tools/run_editor_python.sh Tools/test_sticky_flame_lighting.py` to ver
 
 Run `bash Tools/run_editor_python.sh Tools/test_burning_enemy_lighting.py` to verify enemy light attachment, range, expiry, and filtering with simulated health and temperature states.
 
-Run `bash Tools/run_editor_python.sh Tools/test_stream_and_incendiary_lighting.py` to verify stream and Hellfire detection, grenade flames, fading, and application of the saved hue.
+Run `bash Tools/run_editor_python.sh Tools/test_stream_and_incendiary_lighting.py` to verify steady stream brightness, turns, wall clipping, Hellfire detection, grenade flames, fading, and application of the saved hue.
 
 ## C++ editor generator
 

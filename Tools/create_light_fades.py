@@ -31,24 +31,6 @@ def fade_fraction(value, x, y, duration=g.FADE_DURATION):
     return node.pin("ReturnValue", "float", output=True)
 
 
-def move_pulse(flow, delta):
-    advance = g.call("KismetMathLibrary", "Add_FloatFloat", 1950, 300, library=True)
-    g.connect(g.get_variable("TravelAge", "float", 1710, 740), advance.pin("A", "float"))
-    g.connect(delta, advance.pin("B", "float"))
-    age = g.set_variable("TravelAge", "float", flow, advance.pin("ReturnValue", "float", output=True), 2220, 0)
-    fraction = g.call("KismetMathLibrary", "MapRangeClamped", 2480, 300, library=True)
-    g.connect(g.get_variable("TravelAge", "float", 2210, 320), fraction.pin("Value", "float"))
-    fraction.pin("InRangeA", "float", default="0.0")
-    g.connect(g.get_variable("TravelDuration", "float", 2210, 475), fraction.pin("InRangeB", "float"))
-    fraction.pin("OutRangeA", "float", default="0.0")
-    fraction.pin("OutRangeB", "float", default="1.0")
-    position = g.call("KismetMathLibrary", "VLerp", 2740, 300, library=True)
-    g.connect(g.get_variable("TravelStart", g.VECTOR, 2480, 630), position.pin("A", g.VECTOR))
-    g.connect(g.get_variable("TravelEnd", g.VECTOR, 2480, 780), position.pin("B", g.VECTOR))
-    g.connect(fraction.pin("ReturnValue", "float", output=True), position.pin("Alpha", "float"))
-    g.actor_position(age, None, position.pin("ReturnValue", g.VECTOR, output=True), 3020, 0)
-
-
 def apply_flicker(flow, delta, brightness):
     elapsed = g.call("KismetMathLibrary", "Multiply_FloatFloat", 0, -440, library=True)
     g.connect(delta, elapsed.pin("A", "float"))
@@ -87,12 +69,20 @@ def build_fade(grow=False, pulse=False, shrink=False, flicker=False):
     g.connect(delta, increment.pin("B", "float"))
     age_cap = g.call("KismetMathLibrary", "FMin", 470, 230, library=True)
     g.connect(increment.pin("ReturnValue", "float", output=True), age_cap.pin("A", "float"))
-    age_cap.pin("B", "float", default=fade_duration)
+    age_cap.pin("B", "float", default=g.STREAM_WINDOW if pulse else fade_duration)
     flow = g.set_variable("FadeAge", "float", event.pin("then", "exec", output=True),
                           age_cap.pin("ReturnValue", "float", output=True), 700, 0)
     age = fade_fraction(g.get_variable("FadeAge", "float", 710, 245), 955, 245, fade_duration)
     fade_out = g.STICKY_FADE_OUT if shrink else fade_duration
-    remaining = fade_fraction(elapsed("GetLifeSpan", 0, 500), 240, 500, fade_out)
+    if pulse:
+        # FadeAge starts negative until the flame reaches this location. Use
+        # the same clock for both ramps so timer ordering cannot shift the peak.
+        left = g.call("KismetMathLibrary", "Subtract_FloatFloat", 710, 540, library=True)
+        left.pin("A", "float", default=g.STREAM_WINDOW)
+        g.connect(g.get_variable("FadeAge", "float", 470, 540), left.pin("B", "float"))
+        remaining = fade_fraction(left.pin("ReturnValue", "float", output=True), 955, 540, fade_out)
+    else:
+        remaining = fade_fraction(elapsed("GetLifeSpan", 0, 500), 240, 500, fade_out)
     alpha = g.call("KismetMathLibrary", "FMin", 1200, 245, library=True)
     g.connect(age, alpha.pin("A", "float"))
     g.connect(remaining, alpha.pin("B", "float"))
@@ -121,8 +111,6 @@ def build_fade(grow=False, pulse=False, shrink=False, flicker=False):
                        flow=setter.pins["then"])
         g.connect(radius.pin("ReturnValue", "float", output=True), apply.pin("NewRadius", "float"))
 
-    if pulse:
-        move_pulse(setter.pins["then"], delta)
     if grow:
         add = g.call("KismetMathLibrary", "Add_FloatFloat", 1950, 500, library=True)
         g.connect(g.get_variable("SpreadAge", "float", 1710, 600), add.pin("A", "float"))
@@ -175,11 +163,6 @@ for name, (_, radius) in g.LIGHTS.items():
         floats.append("FlickerTime")
         if g.FLICKER_SETTING[0] not in members:
             ed.member(blueprint.pointer, g.FLICKER_SETTING[0], "bool", "false")
-    if pulse:
-        floats.extend(("TravelDuration", "TravelAge"))
-        for member in ("TravelStart", "TravelEnd"):
-            if member not in members:
-                ed.member(blueprint.pointer, member, "struct", "(X=0,Y=0,Z=0)", g.VECTOR[1])
     for member in floats:
         if member not in members:
             ed.member(blueprint.pointer, member, "float", "0.0")

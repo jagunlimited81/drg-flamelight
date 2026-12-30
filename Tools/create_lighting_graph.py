@@ -83,7 +83,9 @@ LIGHTS = {
     "BP_BurningEnemyLight": ("20.0", "450.0"),
     "BP_StickyFlameLight": ("16.0", "350.0"),
     "BP_FlameStreamLight": ("12.0", "190.0"),
-    "BP_FlameStreamPulseLight": ("9.0", "120.0"),
+    # Preserve average light per meter: the former 9 units per 350 cm
+    # are now shared by two full-strength equivalents every 200 cm.
+    "BP_FlameStreamPulseLight": ("2.57", "120.0"),
     "BP_IncendiaryLight": ("16.0", "400.0"),
 }
 LIGHT_HUES = {
@@ -105,10 +107,15 @@ STICKY_FADE_OUT = "0.43"
 FADE_DURATION = "0.12"
 LIGHT_LIFESPAN = "0.28"
 STREAM_PULSE = "BP_FlameStreamPulseLight"
-STREAM_SAMPLE_INTERVAL = "0.07"
+# Align with whole frames at 30, 60, 90 and 120 FPS.
+STREAM_SAMPLES_PER_SECOND = 15
+STREAM_SAMPLE_INTERVAL = str(1 / STREAM_SAMPLES_PER_SECOND)
 # Stock CRSPR FlameGrowthPerSecond, in centimeters per second.
 STREAM_SPEED = "5000.0"
-STREAM_PULSE_FADE = "0.045"
+# Two overlapping pairs of complementary ramps sum to two at steady aim.
+STREAM_PULSE_FADE = str(2 / STREAM_SAMPLES_PER_SECOND)
+STREAM_WINDOW = str(4 / STREAM_SAMPLES_PER_SECOND)
+STREAM_SPACING = "200.0"
 STREAM_MIN_TRAVEL = "100.0"
 
 
@@ -535,26 +542,57 @@ def emit_pulse(flow, weapon, y):
     distance = length.pin("ReturnValue", "float", output=True)
     too_short = less_than(distance, "float", STREAM_MIN_TRAVEL, 4760, y + 580)
     _, flow = branch(flow, too_short, 4800, y)
-    duration = call("KismetMathLibrary", "Divide_FloatFloat", 5000, y + 580, library=True)
-    connect(distance, duration.pin("A", "float"))
-    duration.pin("B", "float", default=STREAM_SPEED)
-    travel = duration.pin("ReturnValue", "float", output=True)
-    lifetime = call("KismetMathLibrary", "Add_FloatFloat", 5260, y + 580, library=True)
-    connect(travel, lifetime.pin("A", "float"))
-    lifetime.pin("B", "float", default=STREAM_PULSE_FADE)
-
-    # The new actor keeps its own world-space trajectory. It is never attached
-    # to the weapon or moved by a later firing-state sample.
-    origin = call("KismetMathLibrary", "MakeTransform", 5050, y + 275, library=True)
-    connect(start, origin.pin("Location", VECTOR))
+    # Sample a fixed grid along the clipped ray. A changing hit distance
+    # affects only the far end, leaving the rest of the stream stable.
+    span = call("KismetMathLibrary", "Subtract_FloatFloat", 5000, y + 580, library=True)
+    connect(distance, span.pin("A", "float"))
+    span.pin("B", "float", default=STREAM_MIN_TRAVEL)
+    steps = call("KismetMathLibrary", "Divide_FloatFloat", 5240, y + 580, library=True)
+    connect(span.pin("ReturnValue", "float", output=True), steps.pin("A", "float"))
+    steps.pin("B", "float", default=STREAM_SPACING)
+    last = call("KismetMathLibrary", "FFloor", 5480, y + 580, library=True)
+    connect(steps.pin("ReturnValue", "float", output=True), last.pin("A", "float"))
+    loop = Node("MacroInstance", 5710, y, (
+        'MacroGraphReference=(MacroGraph=EdGraph\x27"/Engine/EditorBlueprintResources/StandardMacros.StandardMacros:ForLoop"\x27,'
+        'GraphBlueprint=Blueprint\x27"/Engine/EditorBlueprintResources/StandardMacros.StandardMacros"\x27)',
+    ))
+    connect(flow, loop.pin("execute", "exec"))
+    loop.pin("FirstIndex", "int", default="0")
+    connect(last.pin("ReturnValue", "int", output=True), loop.pin("LastIndex", "int"))
+    loop.pin("Completed", "exec", output=True)
+    index = call("KismetMathLibrary", "Conv_IntToFloat", 5960, y + 300, library=True)
+    connect(loop.pin("Index", "int", output=True), index.pin("InInt", "int"))
+    offset = call("KismetMathLibrary", "Multiply_FloatFloat", 6200, y + 300, library=True)
+    connect(index.pin("ReturnValue", "float", output=True), offset.pin("A", "float"))
+    offset.pin("B", "float", default=STREAM_SPACING)
+    depth = call("KismetMathLibrary", "Add_FloatFloat", 6440, y + 300, library=True)
+    connect(offset.pin("ReturnValue", "float", output=True), depth.pin("A", "float"))
+    depth.pin("B", "float", default=STREAM_MIN_TRAVEL)
+    along = depth.pin("ReturnValue", "float", output=True)
+    fraction = call("KismetMathLibrary", "Divide_FloatFloat", 6680, y + 300, library=True)
+    connect(along, fraction.pin("A", "float"))
+    connect(distance, fraction.pin("B", "float"))
+    position = call("KismetMathLibrary", "VLerp", 6920, y + 300, library=True)
+    connect(start, position.pin("A", VECTOR))
+    connect(end, position.pin("B", VECTOR))
+    connect(fraction.pin("ReturnValue", "float", output=True), position.pin("Alpha", "float"))
+    origin = call("KismetMathLibrary", "MakeTransform", 7160, y + 300, library=True)
+    connect(position.pin("ReturnValue", VECTOR, output=True), origin.pin("Location", VECTOR))
     origin.pin("Scale", VECTOR, default="1.0,1.0,1.0")
     pulse_class = light_class_path(STREAM_PULSE)
-    flow, pulse = spawn_light(flow, origin.pin("ReturnValue", TRANSFORM, output=True), pulse_class, 5540, y)
-    for index, (field, kind, value) in enumerate(
-        (("TravelStart", VECTOR, start), ("TravelEnd", VECTOR, end), ("TravelDuration", "float", travel))
-    ):
-        flow = set_variable(field, kind, flow, value, 6320 + index * 250, y, pulse_class, pulse)
-    renew(flow, pulse, 7070, y, STREAM_PULSE, lifetime.pin("ReturnValue", "float", output=True))
+    flow, pulse = spawn_light(loop.pin("LoopBody", "exec", output=True),
+                              origin.pin("ReturnValue", TRANSFORM, output=True), pulse_class, 7420, y)
+
+    # Delay each crossfade until the flame front arrives at this depth.
+    age = call("KismetMathLibrary", "Divide_FloatFloat", 7800, y + 540, library=True)
+    connect(along, age.pin("A", "float"))
+    age.pin("B", "float", default="-" + STREAM_SPEED)
+    initial = age.pin("ReturnValue", "float", output=True)
+    flow = set_variable("FadeAge", "float", flow, initial, 8230, y, pulse_class, pulse)
+    lifetime = call("KismetMathLibrary", "Subtract_FloatFloat", 8230, y + 340, library=True)
+    lifetime.pin("A", "float", default=STREAM_WINDOW)
+    connect(initial, lifetime.pin("B", "float"))
+    renew(flow, pulse, 8480, y, STREAM_PULSE, lifetime.pin("ReturnValue", "float", output=True))
 
 
 def make_light(flow, source, light_class, height, y, light_name):
